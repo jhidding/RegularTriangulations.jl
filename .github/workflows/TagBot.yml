@@ -1,0 +1,20 @@
+name: TagBot
+
+on:
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+
+jobs:
+  TagBot:
+    if: github.event_name == 'workflow_dispatch' || github.actor == 'JuliaTagBot'
+    runs-on: ubuntu-latest
+    # The default token of this repository is read-only
+    permissions:
+      contents: write # tags and releases
+      issues: write # TagBot opens an issue when it cannot make a release
+      pull-requests: read # changelog
+    steps:
+      - uses: JuliaRegistries/TagBot@v1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
