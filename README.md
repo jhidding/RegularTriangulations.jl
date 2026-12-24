@@ -23,6 +23,9 @@ D = triangulate(points)   # no weights: the Delaunay triangulation
 cell_volumes(D)           # volumes of the Voronoi cells, Inf for unbounded ones
 ```
 
+See the [documentation](https://jhidding.github.io/RegularTriangulations.jl/) for a tutorial and
+an explanation of the methods.
+
 The package is written as literate Julia with [Entangled](https://entangled.github.io):
 the sources in `src/` and `test/` are generated from the chapters in `docs/src/`.
 

@@ -3,7 +3,7 @@ RegularTriangulations.jl
 
 A *regular triangulation*, also known as a weighted Delaunay triangulation, is the dual of a *power diagram*: a Voronoi diagram in which each point has a weight that makes its cell larger or smaller. This package computes regular triangulations of weighted points in three dimensions, and of weighted lattices in a periodic box.
 
-CGAL has regular triangulations, but there was no Julia library that computes them in three dimensions, let alone periodic ones. This one is written in pure Julia: an incremental algorithm with exact predicates and symbolic perturbation, which is guaranteed to give the correct triangulation for any input, including highly degenerate lattices. It was first written for the adhesion model of cosmic structure formation, in [StructureFormation.jl](https://github.com/jhidding/StructureFormation.jl), where the vertices of the power diagram are the nodes of the cosmic web.
+CGAL has regular triangulations, but there was no Julia library that computes them in three dimensions, let alone periodic ones. This one is written in pure Julia: an incremental algorithm with exact predicates and symbolic perturbation, which is guaranteed to give the correct triangulation for any input, including highly degenerate lattices. It was first written for the adhesion model of cosmic structure formation, where the vertices of the power diagram are the nodes of the cosmic web.
 
 - [Tutorial](@ref): from a handful of points to the power diagram of a periodic box. Start here.
 - [Predicates](@ref): power diagrams, and the two geometric tests on which everything is built.
