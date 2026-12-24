@@ -3,6 +3,8 @@ Periodic triangulations
 
 In many applications the points form a lattice in a periodic box, each with its own weight. Here we compute the regular triangulation of such a lattice, by surrounding the box with copies of the points within a margin.
 
+Triangulations of periodic spaces were studied by [CaroliTeillaud2009, CaroliTeillaud2016](@citet), and their work is the basis of the periodic triangulations in CGAL [CGALPeriodic2018](@cite). They insert the points into a triangulation of the periodic space itself. For this to work, the tetrahedra must be small compared to the box; as long as they are not, the algorithm works in a larger space that has 27 copies of the box. Our approach is simpler, but computes more than is needed: we make an ordinary triangulation of the points and the copies around them, and take one period out of it. The tetrahedra may then be as large as the box, which happens when many points are hidden.
+
 Ghost copies
 ------------
 

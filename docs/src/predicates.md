@@ -10,7 +10,7 @@ Take a set of *weighted points* ``(\mathbf{q}_i, w_i)``. The *power distance* of
 \pi(\mathbf{x}, \mathbf{q}) = |\mathbf{x} - \mathbf{q}|^2 - w(\mathbf{q}),
 ```
 
-which is the squared distance corrected for a sphere around ``\mathbf{q}`` with squared radius ``w``. The *power cell* of ``\mathbf{q}_i`` is the set of points that have a smaller power distance to ``\mathbf{q}_i`` than to any other weighted point. Since ``\pi(\mathbf{x}, \mathbf{q}_i) - \pi(\mathbf{x}, \mathbf{q}_j)`` is linear in ``\mathbf{x}``, the cells are convex polyhedra, and together they form the *power diagram*. Unlike Voronoi cells, power cells can be empty: a point with a small weight can be dominated by its neighbours. Such a point is called *hidden*.
+which is the squared distance corrected for a sphere around ``\mathbf{q}`` with squared radius ``w``. The *power cell* of ``\mathbf{q}_i`` is the set of points that have a smaller power distance to ``\mathbf{q}_i`` than to any other weighted point. Since ``\pi(\mathbf{x}, \mathbf{q}_i) - \pi(\mathbf{x}, \mathbf{q}_j)`` is linear in ``\mathbf{x}``, the cells are convex polyhedra, and together they form the *power diagram* [Aurenhammer1987](@cite). Unlike Voronoi cells, power cells can be empty: a point with a small weight can be dominated by its neighbours. Such a point is called *hidden*.
 
 The *regular triangulation* is the dual of the power diagram. It has a vertex for each non-hidden point, an edge between points whose cells share a face, a triangle for each edge of the diagram, and a tetrahedron for each vertex of the diagram. For a tetrahedron with vertices ``\mathbf{q}_1, \ldots, \mathbf{q}_4``, the dual vertex ``\mathbf{c}`` has the same power distance ``r^2`` to all four,
 

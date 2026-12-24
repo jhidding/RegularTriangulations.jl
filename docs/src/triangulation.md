@@ -158,7 +158,7 @@ end
 Insertion
 ---------
 
-To insert a point ``\mathbf{p}``, we use the Bowyer-Watson algorithm, adapted to weighted points:
+To insert a point ``\mathbf{p}``, we use the Bowyer-Watson algorithm [Bowyer1981, Watson1981](@cite), adapted to weighted points:
 
 1. Find the tetrahedron that contains ``\mathbf{p}``. If ``\mathbf{p}`` is not in conflict with it, its lifted point lies above the lower hull, and ``\mathbf{p}`` is hidden. We mark it and are done.
 2. Otherwise, collect all tetrahedra in conflict with ``\mathbf{p}`` by a search from the first one: the *cavity*. In the lifted picture, these are the facets of the lower hull that are visible from the lifted ``\mathbf{p}``, which form a connected set.
