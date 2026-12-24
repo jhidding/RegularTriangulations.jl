@@ -1,0 +1,7 @@
+version = "2.8"
+watch_list = ["docs/src/*.md"]
+style = "basic"
+
+
+[brei]
+include = ["brei.toml"]

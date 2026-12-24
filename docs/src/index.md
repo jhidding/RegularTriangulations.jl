@@ -1,0 +1,81 @@
+RegularTriangulations.jl
+========================
+
+A *regular triangulation*, also known as a weighted Delaunay triangulation, is the dual of a *power diagram*: a Voronoi diagram in which each point has a weight that makes its cell larger or smaller. This package computes regular triangulations of weighted points in three dimensions, and of weighted lattices in a periodic box.
+
+CGAL has regular triangulations, but there was no Julia library that computes them in three dimensions, let alone periodic ones. This one is written in pure Julia: an incremental algorithm with exact predicates and symbolic perturbation, which is guaranteed to give the correct triangulation for any input, including highly degenerate lattices. It was first written for the adhesion model of cosmic structure formation, in [StructureFormation.jl](https://github.com/jhidding/StructureFormation.jl), where the vertices of the power diagram are the nodes of the cosmic web.
+
+- [Predicates](@ref): power diagrams, and the two geometric tests on which everything is built.
+- [Triangulation](@ref): the incremental algorithm for any set of weighted points.
+- [Periodic triangulations](@ref): lattices in a periodic box, triangulated as a whole or in blocks.
+- [Example: a slice of a power diagram](@ref): from a triangulation to its power diagram.
+
+Usage
+-----
+
+Points are tuples of three `Float64`s. `triangulate` takes the points and their weights:
+
+```julia
+using RegularTriangulations
+
+points = [Tuple(rand(3)) for _ in 1:1000]
+weights = 0.01 .* rand(1000)
+T = triangulate(points, weights)
+
+tetrahedra(T)       # quadruples of point numbers
+T.hidden[1:1000]    # points with an empty power cell
+```
+
+For a lattice of ``N^3`` points in a periodic box of size ``L``, `periodic_triangulation` takes the weights as an array, and a length ``s`` that bounds their gradient, ``|\nabla w| \le 2s``. With `box_triangulation`, the lattice is not repeated periodically.
+
+```julia
+box = LatticeBox(32, 1.0)
+x = (0:31) ./ 32
+w = [0.02 * cospi(2x) * cospi(2y) * cospi(2z) for x in x, y in x, z in x]
+P = periodic_triangulation(box, w, 0.02π)
+
+P.tetrahedra                       # quadruples of lattice indices
+power_vertex(P, P.tetrahedra[1])   # the vertex of the power diagram
+P.neighbours[1]                    # the tetrahedra across its four faces
+```
+
+The module
+----------
+
+This project uses Entangled: the code in `src` and `test` is generated from these pages.
+
+```julia
+#| file: src/RegularTriangulations.jl
+module RegularTriangulations
+
+using LinearAlgebra: norm
+using Random: Xoshiro, shuffle!
+
+export orient, power_test, Triangulation, triangulate, tetrahedra, validate, orthocentre
+export LatticeBox, PeriodicTriangulation, periodic_triangulation, box_triangulation, power_vertex
+export face_neighbours
+
+const Point = NTuple{3,Float64}
+
+<<predicates>>
+<<structure>>
+<<locate>>
+<<insert>>
+<<validate>>
+<<periodic>>
+
+end
+```
+
+Each chapter has its own test file; the test runner includes them all.
+
+```julia
+#| file: test/runtests.jl
+using Test
+
+@testset "RegularTriangulations" begin
+    include("predicates.jl")
+    include("triangulation.jl")
+    include("periodic.jl")
+end
+```
