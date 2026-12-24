@@ -62,7 +62,7 @@ Is `v` one of the four far vertices that enclose the points of a `Triangulation`
 or does the cell `c` have such a vertex? Never true for a `PeriodicTriangulation`.
 """
 is_far(::PeriodicTriangulation, v) = false
-is_far(T, c::Cell) = any(v -> is_far(T, v), c.vertices)
+is_far(T::Triangulation, c::Cell) = any(v -> is_far(T, v), c.vertices)
 is_far(::PeriodicTriangulation, ::Cell) = false
 
 """
@@ -486,6 +486,7 @@ A set of random points, with the cells outside the hull; and periodic lattices w
         ring, closed = edge_ring(T, index, v, w)
         @test closed && all(c -> v in c.vertices && w in c.vertices, ring)
     end
+    @test count(c -> !is_far(T, c), cells(T)) == length(tetrahedra(T))
     hidden = findfirst(T.hidden)
     @test edge_ring(T, index, v, hidden) == (RT.Cell{Int}[], false)
 end

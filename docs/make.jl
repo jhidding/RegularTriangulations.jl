@@ -8,10 +8,12 @@ makedocs(
     format = Documenter.HTML(assets = ["assets/citations.css"]),
     pages = [
         "Home" => "index.md",
+        "Tutorial" => "tutorial.md",
         "Predicates" => "predicates.md",
         "Triangulation" => "triangulation.md",
         "Periodic triangulations" => "periodic.md",
         "Navigation" => "navigation.md",
+        "Voronoi cells" => "voronoi.md",
         "Example" => "example.md",
         "References" => "references.md",
     ],

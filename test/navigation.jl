@@ -83,6 +83,7 @@ end
             ring, closed = edge_ring(T, index, v, w)
             @test closed && all(c -> v in c.vertices && w in c.vertices, ring)
         end
+        @test count(c -> !is_far(T, c), cells(T)) == length(tetrahedra(T))
         hidden = findfirst(T.hidden)
         @test edge_ring(T, index, v, hidden) == (RT.Cell{Int}[], false)
     end

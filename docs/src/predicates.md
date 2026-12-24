@@ -140,20 +140,20 @@ The second predicate tells whether a point ``\mathbf{e}`` is *in conflict* with 
 \end{pmatrix}.
 ```
 
-Expanding along the column of heights gives ``\Delta = \sum_i (-1)^{i} h_i O_i``, where ``O_i`` is the orientation of the four points other than the ``i``-th, in their original order. (The ``4 \times 4`` minor with a column of ones is ``-O_i``, and the cofactor sign is ``(-1)^{i + 4}``.) The coefficient of ``h_e`` is ``O_5 = \operatorname{orient}(\mathbf{a}, \mathbf{b}, \mathbf{c}, \mathbf{d})``, which is positive, so ``\Delta`` increases with ``h_e``; and it vanishes when the lifted ``\mathbf{e}`` lies on the hyperplane. So for a positively oriented tetrahedron, ``\mathbf{e}`` is in conflict when ``\Delta < 0``.
+Expanding along the column of heights gives ``\Delta = \sum_i (-1)^{i + 1} h_i O_i``, where ``O_i`` is the orientation of the four points other than the ``i``-th, in their original order. (The ``4 \times 4`` minor with a column of ones is ``-O_i``, and the cofactor sign is ``(-1)^{i + 4}``.) The coefficient of ``h_e`` is ``O_5 = \operatorname{orient}(\mathbf{a}, \mathbf{b}, \mathbf{c}, \mathbf{d})``, which is positive, so ``\Delta`` increases with ``h_e``; and it vanishes when the lifted ``\mathbf{e}`` lies on the hyperplane. So for a positively oriented tetrahedron, ``\mathbf{e}`` is in conflict when ``\Delta < 0``.
 
 For the numerical evaluation, we subtract the last row from the others. This leaves a ``4 \times 4`` determinant with rows ``(\mathbf{p}_i - \mathbf{e},\, h_i - h_e)``. We may also replace ``h_i - h_e`` by ``|\mathbf{p}_i - \mathbf{e}|^2 - (w_i - w_e)``, since the difference is ``2\mathbf{e}\cdot(\mathbf{p}_i - \mathbf{e})``, a combination of the other columns. This is better conditioned: the entries are small when the points are close together, whatever the size of the coordinates. The error bound is again a multiple of the permanent, where for the lifted column we use ``|\mathbf{p}_i - \mathbf{e}|^2 + |w_i - w_e|`` as the bound on the entry. With a few roundings per entry and a few more in the expansion, the error is well below ``32u`` times the permanent, which is what we use.
 
 Symbolic perturbation
 ---------------------
 
-When ``\Delta = 0``, five lifted points lie on a hyperplane, and the power test cannot decide. For a lattice of points this happens all the time: without weights, the eight corners of every cube lie on a sphere. The regular triangulation is then not unique, and we need a consistent way to choose one. *Simulation of Simplicity* [EdelsbrunnerMucke1990](@cite) does this by perturbing the input by infinitesimals, here the weights: we give point ``i`` the weight ``w_i + \varepsilon^{r_i}``, where ``r_i`` is a rank, and ``\varepsilon`` is an infinitely small positive number. Since ``\varepsilon^{r}`` is infinitely larger than ``\varepsilon^{r + 1}``, the points with the lowest ranks get the largest perturbations. The heights become ``h_i - \varepsilon^{r_i}``, and because ``\Delta = \sum_i (-1)^i h_i O_i`` is linear in the heights,
+When ``\Delta = 0``, five lifted points lie on a hyperplane, and the power test cannot decide. For a lattice of points this happens all the time: without weights, the eight corners of every cube lie on a sphere. The regular triangulation is then not unique, and we need a consistent way to choose one. *Simulation of Simplicity* [EdelsbrunnerMucke1990](@cite) does this by perturbing the input by infinitesimals, here the weights: we give point ``i`` the weight ``w_i - \varepsilon^{r_i}``, where ``r_i`` is a rank, and ``\varepsilon`` is an infinitely small positive number. Since ``\varepsilon^{r}`` is infinitely larger than ``\varepsilon^{r + 1}``, the points with the lowest ranks get the largest perturbations. The heights become ``h_i + \varepsilon^{r_i}``, and because ``\Delta = \sum_i (-1)^{i + 1} h_i O_i`` is linear in the heights,
 
 ```math
-\Delta(\varepsilon) = \Delta - \sum_i (-1)^{i} O_i\, \varepsilon^{r_i}.
+\Delta(\varepsilon) = \Delta + \sum_i (-1)^{i + 1} O_i\, \varepsilon^{r_i}.
 ```
 
-If ``\Delta = 0``, the sign of ``\Delta(\varepsilon)`` is the sign of ``-\sum_{i \in G} (-1)^i O_i``, where ``G`` is the group of points with the lowest rank for which this sum does not vanish. Usually all ranks are different, and the sum has a single term. This was also the approach of [DevillersTeillaud2011](@citet), who show that perturbing the weights alone is enough for a regular triangulation to be well defined, as long as the points are not all coplanar.
+If ``\Delta = 0``, the sign of ``\Delta(\varepsilon)`` is the sign of ``\sum_{i \in G} (-1)^{i + 1} O_i``, where ``G`` is the group of points with the lowest rank for which this sum does not vanish. Usually all ranks are different, and the sum has a single term. This was also the approach of [DevillersTeillaud2011](@citet), who show that perturbing the weights alone is enough for a regular triangulation to be well defined, as long as the points are not all coplanar.
 
 We allow equal ranks, so that copies of the same point in a periodic box get the same perturbation: then the perturbed weights are periodic too, and so is the triangulation. If the sum vanishes for every rank, we say there is no conflict. This can only happen when all five points lie in a plane, which the algorithm never asks about.
 
@@ -206,7 +206,7 @@ function power_test_exact(::Type{I}, K, p, w, r) where {I}
     d = ntuple(i -> P[i] .- e, 4)
     D = sum(alternate(i) * (sum(abs2, d[i]) - (W[i] - W[5])) * det3(others(d, i)...) for i in 1:4)
     D != 0 && return Int(sign(D))
-    # symbolic perturbation of the weights: w_i + ε^r_i
+    # symbolic perturbation of the weights: w_i - ε^r_i
     for rank in sort(unique(r))
         S = sum(alternate(i) * orient_integer(others(P, i)...) for i in 1:5 if r[i] == rank)
         S != 0 && return -Int(sign(S))
@@ -215,6 +215,37 @@ function power_test_exact(::Type{I}, K, p, w, r) where {I}
 end
 
 orient_integer(a, b, c, d) = det3(b .- a, c .- a, d .- a)
+```
+
+Without weights
+---------------
+
+If all weights are equal, they drop out of ``\Delta``. The power diagram is then a *Voronoi diagram*, the regular triangulation a *Delaunay triangulation*, and the power test asks whether ``\mathbf{e}`` lies inside the sphere through the other four points. This case is common enough to have its own method, which saves loading the weights and computing with them. The perturbation is still needed, and the exact computation is the same as before, with zero weights.
+
+```julia
+#| id: predicates
+"""
+    power_test(p, r)
+
+The power test for five points with equal weights: negative if `p[5]` lies inside
+the sphere through the positively oriented `(p[1], …, p[4])`.
+"""
+function power_test(p::NTuple{5,Point}, r::NTuple{5,Int})
+    e = p[5]
+    d = ntuple(i -> p[i] .- e, 4)
+    D = 0.0
+    bound = 0.0
+    for i in 1:4
+        u, v, x = others(d, i)
+        h = sum(abs2, d[i])
+        D += alternate(i) * h * det3(u, v, x)
+        bound += h * permanent3(u, v, x)
+    end
+    bound *= 32 * eps(1.0) / 2
+    D > bound && return 1
+    D < -bound && return -1
+    return power_test_exact(p, (0.0, 0.0, 0.0, 0.0, 0.0), r)
+end
 ```
 
 Tests
@@ -244,5 +275,9 @@ using RegularTriangulations: RegularTriangulations as RT
     @test s != 0
     @test power_test((b, a, c, d, e), w0, (2, 1, 3, 4, 5)) == -s
     @test RT.power_test_exact((a, b, c, d, e), w0, r) == s
+    # without weights
+    for x in (e, (0.25, 0.25, 0.25), (3.0, 3.0, 3.0), (1.0, 1.0, nextfloat(1.0)), (1.0, 1.0, prevfloat(1.0)))
+        @test power_test((a, b, c, d, x), r) == power_test((a, b, c, d, x), w0, r)
+    end
 end
 ```

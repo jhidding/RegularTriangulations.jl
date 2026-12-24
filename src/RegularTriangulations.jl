@@ -1,7 +1,7 @@
 # ~/~ begin <<docs/src/index.md#src/RegularTriangulations.jl>>[init]
 module RegularTriangulations
 
-using LinearAlgebra: norm
+using LinearAlgebra: norm, dot
 using Random: Xoshiro, shuffle!
 
 export orient, power_test, Triangulation, triangulate, tetrahedra, validate, orthocentre
@@ -9,6 +9,7 @@ export LatticeBox, PeriodicTriangulation, periodic_triangulation, box_triangulat
 export face_neighbours
 export Cell, cell, cells, is_far, neighbour, canonical, edge_ring, foreach_edge, foreach_triangle
 export VertexIndex, cells_around, vertex_neighbours
+export foreach_face, PowerCell, power_cell, cell_volume, cell_volumes
 
 const Point = NTuple{3,Float64}
 
@@ -134,7 +135,7 @@ function power_test_exact(::Type{I}, K, p, w, r) where {I}
     d = ntuple(i -> P[i] .- e, 4)
     D = sum(alternate(i) * (sum(abs2, d[i]) - (W[i] - W[5])) * det3(others(d, i)...) for i in 1:4)
     D != 0 && return Int(sign(D))
-    # symbolic perturbation of the weights: w_i + ε^r_i
+    # symbolic perturbation of the weights: w_i - ε^r_i
     for rank in sort(unique(r))
         S = sum(alternate(i) * orient_integer(others(P, i)...) for i in 1:5 if r[i] == rank)
         S != 0 && return -Int(sign(S))
@@ -143,6 +144,30 @@ function power_test_exact(::Type{I}, K, p, w, r) where {I}
 end
 
 orient_integer(a, b, c, d) = det3(b .- a, c .- a, d .- a)
+# ~/~ end
+# ~/~ begin <<docs/src/predicates.md#predicates>>[3]
+"""
+    power_test(p, r)
+
+The power test for five points with equal weights: negative if `p[5]` lies inside
+the sphere through the positively oriented `(p[1], …, p[4])`.
+"""
+function power_test(p::NTuple{5,Point}, r::NTuple{5,Int})
+    e = p[5]
+    d = ntuple(i -> p[i] .- e, 4)
+    D = 0.0
+    bound = 0.0
+    for i in 1:4
+        u, v, x = others(d, i)
+        h = sum(abs2, d[i])
+        D += alternate(i) * h * det3(u, v, x)
+        bound += h * permanent3(u, v, x)
+    end
+    bound *= 32 * eps(1.0) / 2
+    D > bound && return 1
+    D < -bound && return -1
+    return power_test_exact(p, (0.0, 0.0, 0.0, 0.0, 0.0), r)
+end
 # ~/~ end
 # ~/~ begin <<docs/src/triangulation.md#structure>>[init]
 """
@@ -168,6 +193,17 @@ npoints(V::PointSet) = length(V.points)
 point(V::PointSet, v) = v <= npoints(V) ? V.points[v] : V.far[v - npoints(V)]
 weight(V::PointSet, v) = v <= npoints(V) ? V.weights[v] : V.far_weight
 rank(V::PointSet, v) = v <= npoints(V) ? V.ranks[v] : typemin(Int) ÷ 2
+
+"Points without weights: point number `v` has rank `v`."
+struct DelaunaySet <: VertexSet
+    points::Vector{Point}
+    far::NTuple{4,Point}
+end
+
+npoints(V::DelaunaySet) = length(V.points)
+point(V::DelaunaySet, v) = v <= npoints(V) ? V.points[v] : V.far[v - npoints(V)]
+weight(::DelaunaySet, v) = 0.0
+rank(V::DelaunaySet, v) = v <= npoints(V) ? Int(v) : typemin(Int) ÷ 2
 
 """
     Triangulation
@@ -229,6 +265,12 @@ function conflict(T::Triangulation, t, v)
     a, b, c, d = T.tets[t]
     vs = (a, b, c, d, v)
     return power_test(map(i -> point(T, i), vs), map(i -> weight(T, i), vs), map(i -> rank(T, i), vs)) < 0
+end
+
+function conflict(T::Triangulation{DelaunaySet}, t, v)
+    a, b, c, d = T.tets[t]
+    vs = (a, b, c, d, v)
+    return power_test(map(i -> point(T, i), vs), map(i -> rank(T, i), vs)) < 0
 end
 # ~/~ end
 # ~/~ begin <<docs/src/triangulation.md#locate>>[init]
@@ -375,22 +417,25 @@ end
 # ~/~ end
 # ~/~ begin <<docs/src/triangulation.md#insert>>[2]
 """
+    triangulate(points; order = brio_order(points))
     triangulate(points, weights; ranks = 1:n, order = brio_order(points))
     triangulate(V::VertexSet; order)
 
 The regular triangulation of the weighted points, with symbolic perturbation of
-the weights according to `ranks` (lower ranks are perturbed more). Points are
+the weights according to `ranks` (the weights of lower ranks are lowered more). Without
+`weights`, this is the Delaunay triangulation of the points. Points are
 inserted in the order `order`, by default a biased randomized insertion order.
 """
 function triangulate(points::AbstractVector{Point}, weights::AbstractVector{<:Real};
                      ranks::AbstractVector{<:Integer} = 1:length(points),
                      order::AbstractVector{<:Integer} = brio_order(points))
-    lo = ntuple(a -> minimum(p[a] for p in points), 3)
-    hi = ntuple(a -> maximum(p[a] for p in points), 3)
-    V = PointSet(collect(points), Float64.(weights), Int.(ranks), enclosing_tetrahedron(lo, hi),
+    V = PointSet(collect(points), Float64.(weights), Int.(ranks), enclosing_tetrahedron(points),
                  minimum(weights; init = 0.0))
     return triangulate(V; order)
 end
+
+triangulate(points::AbstractVector{Point}; order::AbstractVector{<:Integer} = brio_order(points)) =
+    triangulate(DelaunaySet(collect(points), enclosing_tetrahedron(points)); order)
 
 function triangulate(V::VertexSet; order::AbstractVector{<:Integer} = brio_order(npoints(V), v -> point(V, v)))
     n = npoints(V)
@@ -419,6 +464,12 @@ function enclosing_tetrahedron(lo, hi)
     return Tuple(far)
 end
 
+function enclosing_tetrahedron(points::AbstractVector{Point})
+    lo = ntuple(a -> minimum(p[a] for p in points), 3)
+    hi = ntuple(a -> maximum(p[a] for p in points), 3)
+    return enclosing_tetrahedron(lo, hi)
+end
+
 """
     tetrahedra(T; far = false)
 
@@ -439,9 +490,21 @@ function orthocentre(q::NTuple{4,Point}, w::NTuple{4,Float64})
     d = ntuple(i -> q[i + 1] .- q[1], 3)
     b = ntuple(i -> (sum(abs2, d[i]) - w[i + 1] + w[1]) / 2, 3)
     D = det3(d...)
+    D^2 > 1e-12 * prod(x -> sum(abs2, x), d) || return orthocentre_exact(q, w)
     y = (det3((b[1], d[1][2], d[1][3]), (b[2], d[2][2], d[2][3]), (b[3], d[3][2], d[3][3])),
          det3((d[1][1], b[1], d[1][3]), (d[2][1], b[2], d[2][3]), (d[3][1], b[3], d[3][3])),
          det3((d[1][1], d[1][2], b[1]), (d[2][1], d[2][2], b[2]), (d[3][1], d[3][2], b[3]))) ./ D
+    return q[1] .+ y, sum(abs2, y) - w[1]
+end
+
+function orthocentre_exact(q, w)
+    K, _ = exact_scale(q, w)
+    Q = map(x -> to_integer(BigInt, x, K), q)
+    W = map(x -> to_integer(BigInt, x, 2K), w)
+    d = ntuple(i -> Q[i + 1] .- Q[1], 3)
+    b = ntuple(i -> sum(abs2, d[i]) - W[i + 1] + W[1], 3)
+    D = BigFloat(2 * det3(d...))
+    y = ntuple(a -> Float64(ldexp(BigFloat(det3(ntuple(i -> Base.setindex(d[i], b[i], a), 3)...)) / D, K)), 3)
     return q[1] .+ y, sum(abs2, y) - w[1]
 end
 # ~/~ end
@@ -781,7 +844,7 @@ Is `v` one of the four far vertices that enclose the points of a `Triangulation`
 or does the cell `c` have such a vertex? Never true for a `PeriodicTriangulation`.
 """
 is_far(::PeriodicTriangulation, v) = false
-is_far(T, c::Cell) = any(v -> is_far(T, v), c.vertices)
+is_far(T::Triangulation, c::Cell) = any(v -> is_far(T, v), c.vertices)
 is_far(::PeriodicTriangulation, ::Cell) = false
 
 """
@@ -1057,6 +1120,137 @@ function edge_ring(T, index::VertexIndex, a, b)
     k = findfirst(c -> b in c.vertices, around)
     k === nothing && return empty(around), false
     return edge_ring(T, around[k], a, b)
+end
+# ~/~ end
+# ~/~ end
+# ~/~ begin <<docs/src/voronoi.md#voronoi>>[init]
+# ~/~ begin <<docs/src/voronoi.md#voronoi-faces>>[init]
+# the position of a vertex
+point(P::PeriodicTriangulation, v) = lattice_point(P.box, v)
+
+cross3(a, b) = (a[2] * b[3] - a[3] * b[2], a[3] * b[1] - a[1] * b[3], a[1] * b[2] - a[2] * b[1])
+
+"The area of a polygon, as a vector in the direction of its normal."
+function area_vector(polygon)
+    A = (0.0, 0.0, 0.0)
+    for i in 2:length(polygon)-1
+        A = A .+ cross3(polygon[i] .- polygon[1], polygon[i + 1] .- polygon[1])
+    end
+    return A ./ 2
+end
+
+# put the corners of the face dual to `ab` in `polygon`; true if the face is bounded
+function face_polygon!(polygon, T, ring, closed, a, b)
+    empty!(polygon)
+    bounded = closed
+    for c in ring
+        push!(polygon, power_vertex(T, c))
+        bounded &= !is_far(T, c)
+    end
+    dot(area_vector(polygon), point(T, b) .- point(T, a)) < 0 && reverse!(polygon)
+    return bounded
+end
+
+"""
+    foreach_face(f, T; select = (a, b) -> true)
+
+Call `f(a, b, polygon, bounded)` for every face of the Voronoi or power diagram,
+between the cells of `a` and `b`, for which `select(a, b)` is true. The vector
+`polygon` has the positions of the corners, counterclockwise when seen from `b`.
+It is reused: copy it to keep it.
+
+If a face is not `bounded`, some of its corners are missing or stand for a
+direction in which the face continues to infinity.
+"""
+function foreach_face(f, T; select = (a, b) -> true)
+    polygon = Point[]
+    foreach_edge(T; select) do a, b, ring, closed
+        bounded = face_polygon!(polygon, T, ring, closed, a, b)
+        f(a, b, polygon, bounded)
+    end
+end
+# ~/~ end
+# ~/~ begin <<docs/src/voronoi.md#voronoi-cells>>[init]
+"""
+    PowerCell
+
+A cell of the Voronoi or power diagram, from [`power_cell`](@ref): the position of
+its point `site`, the `neighbours` with which it shares a face, the corners of
+these `faces`, counterclockwise when seen from outside, and whether the cell is
+`bounded`. A hidden point has a cell without faces.
+"""
+struct PowerCell{V}
+    site::Point
+    neighbours::Vector{V}
+    faces::Vector{Vector{Point}}
+    bounded::Bool
+end
+
+"""
+    power_cell(T, index::VertexIndex, v)
+
+The cell of the point `v` in the Voronoi or power diagram, see [`PowerCell`](@ref).
+In a periodic triangulation, `v` can be any copy of a lattice point.
+"""
+function power_cell(T, index::VertexIndex, v)
+    V = vertex_type(T)
+    neighbours, faces = V[], Vector{Point}[]
+    around = cells_around(T, index, v)
+    bounded = !any(c -> is_far(T, c), around)
+    ring = Cell{V}[]
+    seen = Set{V}()
+    for c in around, w in c.vertices
+        (w == v || is_far(T, w) || w in seen) && continue
+        push!(seen, w)
+        closed = walk_ring!(ring, T, c, v, w)::Bool
+        polygon = Point[]
+        bounded &= face_polygon!(polygon, T, ring, closed, v, w)
+        push!(neighbours, w)
+        push!(faces, polygon)
+    end
+    return PowerCell{V}(point(T, v), neighbours, faces, bounded)
+end
+# ~/~ end
+# ~/~ begin <<docs/src/voronoi.md#voronoi-volumes>>[init]
+"""
+    cell_volume(c::PowerCell)
+
+The volume of a cell: infinite if it is unbounded, and zero for a hidden point.
+"""
+cell_volume(c::PowerCell) =
+    c.bounded ? sum(p -> dot(area_vector(p), p[1] .- c.site), c.faces; init = 0.0) / 3 : Inf
+
+# where the volume of `v` is stored
+slot(::Triangulation, v) = v
+slot(P::PeriodicTriangulation, v) = CartesianIndex(mod.(v, P.box.N) .+ 1)
+
+"""
+    cell_volumes(T)
+
+The volumes of all cells of the Voronoi or power diagram: a vector for a
+`Triangulation`, and an `N × N × N` array for a `PeriodicTriangulation`. Unbounded
+cells have an infinite volume, and hidden points have volume zero.
+"""
+function cell_volumes(T)
+    volumes = empty_volumes(T)
+    foreach_face(T) do a, b, polygon, bounded
+        i, j = slot(T, a), slot(T, b)
+        if bounded
+            A = area_vector(polygon)
+            volumes[i] += dot(A, polygon[1] .- point(T, a)) / 3
+            volumes[j] += dot(A, point(T, b) .- polygon[1]) / 3
+        else
+            volumes[i] = volumes[j] = Inf
+        end
+    end
+    return volumes
+end
+
+empty_volumes(P::PeriodicTriangulation) = zeros(size(P.weights))
+function empty_volumes(T::Triangulation)
+    visible = [!T.hidden[v] for v in 1:npoints(T)]
+    # a single point has all of space, but no faces
+    return count(visible) == 1 ? ifelse.(visible, Inf, 0.0) : zeros(npoints(T))
 end
 # ~/~ end
 # ~/~ end

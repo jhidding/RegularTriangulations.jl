@@ -8,7 +8,7 @@ Data structure
 
 We store the tetrahedra as quadruples of point numbers, positively oriented, and for each tetrahedron the four neighbours: neighbour ``k`` lies across the face opposite vertex ``k``, and is zero if there is none. Inserting a point removes tetrahedra and creates new ones; removed tetrahedra are marked dead and their slots are reused. The structure also keeps the weighted points, a flag for hidden points, and some scratch space.
 
-Memory is what limits the size of the lattices we can handle, and almost all of it goes to the tetrahedra: there are about six for every point. So we store point numbers as 32-bit integers and tetrahedron numbers as unsigned 32-bit integers, which allows two billion points and four billion tetrahedra, more than fit in memory anyway. A tetrahedron then takes 37 bytes: 16 for its vertices, 16 for its neighbours, a 4-byte mark and a flag. The points are given by a `VertexSet`, which can be a plain list of points, weights and ranks, or, for the lattices of the [Periodic triangulations](@ref) chapter, something that stores less.
+Memory is what limits the size of the lattices we can handle, and almost all of it goes to the tetrahedra: there are about six for every point. So we store point numbers as 32-bit integers and tetrahedron numbers as unsigned 32-bit integers, which allows two billion points and four billion tetrahedra, more than fit in memory anyway. A tetrahedron then takes 37 bytes: 16 for its vertices, 16 for its neighbours, a 4-byte mark and a flag. The points are given by a `VertexSet`, which can be a plain list of points, weights and ranks, a list of points without weights, or, for the lattices of the [Periodic triangulations](@ref) chapter, something that stores less.
 
 To make sure that every point we insert lies inside the triangulation, we start with a single large tetrahedron around all points, with four extra vertices far away. We give these the lowest weight of all points, so that they can never be in conflict with tetrahedra between nearby points: if ``\mathbf{c}`` is the orthocentre of such a tetrahedron, the power distance from ``\mathbf{c}`` to a far vertex is much larger than ``r^2``. The tetrahedra that touch a far vertex are those on the convex hull; we usually ignore them.
 
@@ -37,6 +37,17 @@ npoints(V::PointSet) = length(V.points)
 point(V::PointSet, v) = v <= npoints(V) ? V.points[v] : V.far[v - npoints(V)]
 weight(V::PointSet, v) = v <= npoints(V) ? V.weights[v] : V.far_weight
 rank(V::PointSet, v) = v <= npoints(V) ? V.ranks[v] : typemin(Int) ÷ 2
+
+"Points without weights: point number `v` has rank `v`."
+struct DelaunaySet <: VertexSet
+    points::Vector{Point}
+    far::NTuple{4,Point}
+end
+
+npoints(V::DelaunaySet) = length(V.points)
+point(V::DelaunaySet, v) = v <= npoints(V) ? V.points[v] : V.far[v - npoints(V)]
+weight(::DelaunaySet, v) = 0.0
+rank(V::DelaunaySet, v) = v <= npoints(V) ? Int(v) : typemin(Int) ÷ 2
 
 """
     Triangulation
@@ -103,6 +114,12 @@ function conflict(T::Triangulation, t, v)
     a, b, c, d = T.tets[t]
     vs = (a, b, c, d, v)
     return power_test(map(i -> point(T, i), vs), map(i -> weight(T, i), vs), map(i -> rank(T, i), vs)) < 0
+end
+
+function conflict(T::Triangulation{DelaunaySet}, t, v)
+    a, b, c, d = T.tets[t]
+    vs = (a, b, c, d, v)
+    return power_test(map(i -> point(T, i), vs), map(i -> rank(T, i), vs)) < 0
 end
 ```
 
@@ -291,27 +308,30 @@ end
 Building the triangulation
 --------------------------
 
-The function `triangulate` builds the enclosing tetrahedron and inserts the points.
+The function `triangulate` builds the enclosing tetrahedron and inserts the points. Without weights, the result is the Delaunay triangulation, and its dual the Voronoi diagram, see [Voronoi cells](@ref). No point is hidden then, unless two points coincide. The perturbation lowers the weight of the first one the most, so only the last one is kept.
 
 ```julia
 #| id: insert
 """
+    triangulate(points; order = brio_order(points))
     triangulate(points, weights; ranks = 1:n, order = brio_order(points))
     triangulate(V::VertexSet; order)
 
 The regular triangulation of the weighted points, with symbolic perturbation of
-the weights according to `ranks` (lower ranks are perturbed more). Points are
+the weights according to `ranks` (the weights of lower ranks are lowered more). Without
+`weights`, this is the Delaunay triangulation of the points. Points are
 inserted in the order `order`, by default a biased randomized insertion order.
 """
 function triangulate(points::AbstractVector{Point}, weights::AbstractVector{<:Real};
                      ranks::AbstractVector{<:Integer} = 1:length(points),
                      order::AbstractVector{<:Integer} = brio_order(points))
-    lo = ntuple(a -> minimum(p[a] for p in points), 3)
-    hi = ntuple(a -> maximum(p[a] for p in points), 3)
-    V = PointSet(collect(points), Float64.(weights), Int.(ranks), enclosing_tetrahedron(lo, hi),
+    V = PointSet(collect(points), Float64.(weights), Int.(ranks), enclosing_tetrahedron(points),
                  minimum(weights; init = 0.0))
     return triangulate(V; order)
 end
+
+triangulate(points::AbstractVector{Point}; order::AbstractVector{<:Integer} = brio_order(points)) =
+    triangulate(DelaunaySet(collect(points), enclosing_tetrahedron(points)); order)
 
 function triangulate(V::VertexSet; order::AbstractVector{<:Integer} = brio_order(npoints(V), v -> point(V, v)))
     n = npoints(V)
@@ -340,6 +360,12 @@ function enclosing_tetrahedron(lo, hi)
     return Tuple(far)
 end
 
+function enclosing_tetrahedron(points::AbstractVector{Point})
+    lo = ntuple(a -> minimum(p[a] for p in points), 3)
+    hi = ntuple(a -> maximum(p[a] for p in points), 3)
+    return enclosing_tetrahedron(lo, hi)
+end
+
 """
     tetrahedra(T; far = false)
 
@@ -354,7 +380,9 @@ tetrahedra(T::Triangulation; far = false) =
 Orthocentres
 ------------
 
-The orthocentre ``\mathbf{c}`` of a tetrahedron solves ``|\mathbf{c} - \mathbf{q}_i|^2 - w_i = |\mathbf{c} - \mathbf{q}_1|^2 - w_1`` for ``i = 2, 3, 4``, which is the linear system ``2(\mathbf{q}_i - \mathbf{q}_1)\cdot\mathbf{y} = |\mathbf{q}_i - \mathbf{q}_1|^2 - w_i + w_1`` for ``\mathbf{y} = \mathbf{c} - \mathbf{q}_1``. This is a construction, not a predicate, and floating point is good enough.
+The orthocentre ``\mathbf{c}`` of a tetrahedron solves ``|\mathbf{c} - \mathbf{q}_i|^2 - w_i = |\mathbf{c} - \mathbf{q}_1|^2 - w_1`` for ``i = 2, 3, 4``, which is the linear system ``2(\mathbf{q}_i - \mathbf{q}_1)\cdot\mathbf{y} = |\mathbf{q}_i - \mathbf{q}_1|^2 - w_i + w_1`` for ``\mathbf{y} = \mathbf{c} - \mathbf{q}_1``. This is a construction, not a predicate, and floating point is almost always good enough.
+
+The exception is a tetrahedron that is nearly flat. These are common when the points are *almost* degenerate, such as a lattice that is rotated: rounding moves the corners of a square out of their plane by about ``10^{-16}``, and the triangulation, which is exact, has a tetrahedron on these four corners. Its orthocentre is well defined, and lies between those of its neighbours, but in floating point the determinant ``D`` is mostly rounding error, or even zero. The error in ``D`` is of the order of ``u`` times the product of the lengths of the three edges. So if ``D`` is less than ``10^{-6}`` times that product, we compute the orthocentre exactly, with the integers of the [Predicates](@ref) chapter, and round the result.
 
 ```julia
 #| id: insert
@@ -368,9 +396,21 @@ function orthocentre(q::NTuple{4,Point}, w::NTuple{4,Float64})
     d = ntuple(i -> q[i + 1] .- q[1], 3)
     b = ntuple(i -> (sum(abs2, d[i]) - w[i + 1] + w[1]) / 2, 3)
     D = det3(d...)
+    D^2 > 1e-12 * prod(x -> sum(abs2, x), d) || return orthocentre_exact(q, w)
     y = (det3((b[1], d[1][2], d[1][3]), (b[2], d[2][2], d[2][3]), (b[3], d[3][2], d[3][3])),
          det3((d[1][1], b[1], d[1][3]), (d[2][1], b[2], d[2][3]), (d[3][1], b[3], d[3][3])),
          det3((d[1][1], d[1][2], b[1]), (d[2][1], d[2][2], b[2]), (d[3][1], d[3][2], b[3]))) ./ D
+    return q[1] .+ y, sum(abs2, y) - w[1]
+end
+
+function orthocentre_exact(q, w)
+    K, _ = exact_scale(q, w)
+    Q = map(x -> to_integer(BigInt, x, K), q)
+    W = map(x -> to_integer(BigInt, x, 2K), w)
+    d = ntuple(i -> Q[i + 1] .- Q[1], 3)
+    b = ntuple(i -> sum(abs2, d[i]) - W[i + 1] + W[1], 3)
+    D = BigFloat(2 * det3(d...))
+    y = ntuple(a -> Float64(ldexp(BigFloat(det3(ntuple(i -> Base.setindex(d[i], b[i], a), 3)...)) / D, K)), 3)
     return q[1] .+ y, sum(abs2, y) - w[1]
 end
 ```
@@ -469,5 +509,49 @@ A cubic lattice without weights is as degenerate as it gets. The triangulation i
     @test !any(T.hidden[1:64])
     volume(t) = det(hcat(collect.(map(v -> RT.point(T, v) .- RT.point(T, t[1]), t[2:4]))...)) / 6
     @test sum(volume, tetrahedra(T)) ≈ 27
+end
+```
+
+Without weights, we get the same triangulation as with equal weights, for random points and for a lattice. Of two points that coincide, the first is hidden.
+
+```julia
+#| id: test-triangulation
+@testset "Without weights" begin
+    sorted(T) = sort([Tuple(sort(collect(t))) for t in tetrahedra(T; far = true)])
+    rng = Xoshiro(2)
+    random = [Tuple(rand(rng, 3)) for _ in 1:300]
+    lattice = [(0.1i, 0.1j, 0.1k) for k in 0:4 for j in 0:4 for i in 0:4]
+    for points in (random, lattice)
+        T = triangulate(points)
+        @test isempty(validate(T))
+        @test !any(T.hidden)
+        @test sorted(T) == sorted(triangulate(points, zeros(length(points))))
+    end
+    T = triangulate([random; random[1:20]])
+    @test isempty(validate(T))
+    @test findall(T.hidden) == 1:20
+end
+```
+
+The orthocentre has the same power distance to all four vertices, also for the nearly flat tetrahedra of a rotated lattice.
+
+```julia
+#| id: test-triangulation
+@testset "Orthocentres" begin
+    rng = Xoshiro(3)
+    turn((x, y, z)) = (cos(0.3) * x - sin(0.3) * y, sin(0.3) * x + cos(0.3) * y, z)
+    tilt((x, y, z)) = (x, cos(0.3) * y - sin(0.3) * z, sin(0.3) * y + cos(0.3) * z)
+    lattice = [tilt(turn((0.1i, 0.1j, 0.1k))) for k in 0:5 for j in 0:5 for i in 0:5]
+    random = [Tuple(rand(rng, 3)) for _ in 1:216]
+    for (points, weights) in ((lattice, zeros(216)), (random, zeros(216)), (random, 0.01 .* rand(rng, 216)))
+        T = triangulate(points, weights)
+        errors = map(tetrahedra(T)) do t
+            q, w = map(v -> points[v], t), map(v -> weights[v], t)
+            c, r² = orthocentre(q, w)
+            c₁, r₁² = RT.orthocentre_exact(q, w)
+            max(maximum(abs, c .- c₁) / (1 + maximum(abs, c₁)), maximum(i -> abs(sum(abs2, c .- q[i]) - w[i] - r²), 1:4) / (1 + sum(abs2, c)))
+        end
+        @test maximum(errors) < 1e-9
+    end
 end
 ```

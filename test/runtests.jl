@@ -6,5 +6,7 @@ using Test
     include("triangulation.jl")
     include("periodic.jl")
     include("navigation.jl")
+    include("voronoi.jl")
+    include("tutorial.jl")
 end
 # ~/~ end

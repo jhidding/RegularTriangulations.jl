@@ -5,10 +5,12 @@ A *regular triangulation*, also known as a weighted Delaunay triangulation, is t
 
 CGAL has regular triangulations, but there was no Julia library that computes them in three dimensions, let alone periodic ones. This one is written in pure Julia: an incremental algorithm with exact predicates and symbolic perturbation, which is guaranteed to give the correct triangulation for any input, including highly degenerate lattices. It was first written for the adhesion model of cosmic structure formation, in [StructureFormation.jl](https://github.com/jhidding/StructureFormation.jl), where the vertices of the power diagram are the nodes of the cosmic web.
 
+- [Tutorial](@ref): from a handful of points to the power diagram of a periodic box. Start here.
 - [Predicates](@ref): power diagrams, and the two geometric tests on which everything is built.
 - [Triangulation](@ref): the incremental algorithm for any set of weighted points.
 - [Periodic triangulations](@ref): lattices in a periodic box, triangulated as a whole or in blocks.
 - [Navigation](@ref): from cell to cell, across faces, around edges and around vertices.
+- [Voronoi cells](@ref): the faces and volumes of Voronoi and power cells.
 - [Example: a slice of a power diagram](@ref): from a triangulation to its power diagram.
 
 Usage
@@ -25,6 +27,14 @@ T = triangulate(points, weights)
 
 tetrahedra(T)       # quadruples of point numbers
 T.hidden[1:1000]    # points with an empty power cell
+```
+
+Without weights, `triangulate(points)` gives the Delaunay triangulation, the dual of the Voronoi diagram:
+
+```julia
+T = triangulate(points)
+cell_volumes(T)                      # Inf for the unbounded cells on the outside
+power_cell(T, VertexIndex(T), 1)     # the faces of one cell
 ```
 
 For a lattice of ``N^3`` points in a periodic box of size ``L``, `periodic_triangulation` takes the weights as an array, and a length ``s`` that bounds their gradient, ``|\nabla w| \le 2s``. With `box_triangulation`, the lattice is not repeated periodically.
@@ -61,7 +71,7 @@ This project uses Entangled: the code in `src` and `test` is generated from thes
 #| file: src/RegularTriangulations.jl
 module RegularTriangulations
 
-using LinearAlgebra: norm
+using LinearAlgebra: norm, dot
 using Random: Xoshiro, shuffle!
 
 export orient, power_test, Triangulation, triangulate, tetrahedra, validate, orthocentre
@@ -69,6 +79,7 @@ export LatticeBox, PeriodicTriangulation, periodic_triangulation, box_triangulat
 export face_neighbours
 export Cell, cell, cells, is_far, neighbour, canonical, edge_ring, foreach_edge, foreach_triangle
 export VertexIndex, cells_around, vertex_neighbours
+export foreach_face, PowerCell, power_cell, cell_volume, cell_volumes
 
 const Point = NTuple{3,Float64}
 
@@ -79,6 +90,7 @@ const Point = NTuple{3,Float64}
 <<validate>>
 <<periodic>>
 <<navigation>>
+<<voronoi>>
 
 end
 ```
@@ -94,5 +106,7 @@ using Test
     include("triangulation.jl")
     include("periodic.jl")
     include("navigation.jl")
+    include("voronoi.jl")
+    include("tutorial.jl")
 end
 ```

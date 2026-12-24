@@ -9,6 +9,7 @@ pure Julia: the duals of power diagrams.
   lattices) gives a correct triangulation
 - weighted lattices in a periodic box, triangulated as a whole or in blocks, in parallel
 - navigation from cell to cell: across faces, around edges and around vertices
+- Delaunay triangulations without weights, and the faces and volumes of Voronoi and power cells
 - no dependencies outside the standard library
 
 ```julia
@@ -17,6 +18,9 @@ using RegularTriangulations
 points = [Tuple(rand(3)) for _ in 1:1000]
 T = triangulate(points, 0.01 .* rand(1000))
 tetrahedra(T)
+
+D = triangulate(points)   # no weights: the Delaunay triangulation
+cell_volumes(D)           # volumes of the Voronoi cells, Inf for unbounded ones
 ```
 
 The package is written as literate Julia with [Entangled](https://entangled.github.io):

@@ -19,5 +19,9 @@ using RegularTriangulations: RegularTriangulations as RT
     @test s != 0
     @test power_test((b, a, c, d, e), w0, (2, 1, 3, 4, 5)) == -s
     @test RT.power_test_exact((a, b, c, d, e), w0, r) == s
+    # without weights
+    for x in (e, (0.25, 0.25, 0.25), (3.0, 3.0, 3.0), (1.0, 1.0, nextfloat(1.0)), (1.0, 1.0, prevfloat(1.0)))
+        @test power_test((a, b, c, d, x), r) == power_test((a, b, c, d, x), w0, r)
+    end
 end
 # ~/~ end
