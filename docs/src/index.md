@@ -8,6 +8,7 @@ CGAL has regular triangulations, but there was no Julia library that computes th
 - [Predicates](@ref): power diagrams, and the two geometric tests on which everything is built.
 - [Triangulation](@ref): the incremental algorithm for any set of weighted points.
 - [Periodic triangulations](@ref): lattices in a periodic box, triangulated as a whole or in blocks.
+- [Navigation](@ref): from cell to cell, across faces, around edges and around vertices.
 - [Example: a slice of a power diagram](@ref): from a triangulation to its power diagram.
 
 Usage
@@ -39,6 +40,18 @@ power_vertex(P, P.tetrahedra[1])   # the vertex of the power diagram
 P.neighbours[1]                    # the tetrahedra across its four faces
 ```
 
+The functions of the [Navigation](@ref) chapter work for both kinds of triangulation. For instance, the faces of the power diagram are dual to the edges of the triangulation, and their corners are dual to the cells around the edge:
+
+```julia
+foreach_edge(P) do a, b, ring, closed
+    polygon = [power_vertex(P, c) for c in ring]
+end
+
+index = VertexIndex(P)
+cells_around(P, index, (0, 0, 0))        # all cells with this vertex
+vertex_neighbours(P, index, (0, 0, 0))   # the vertices that share an edge with it
+```
+
 The module
 ----------
 
@@ -54,6 +67,8 @@ using Random: Xoshiro, shuffle!
 export orient, power_test, Triangulation, triangulate, tetrahedra, validate, orthocentre
 export LatticeBox, PeriodicTriangulation, periodic_triangulation, box_triangulation, power_vertex
 export face_neighbours
+export Cell, cell, cells, is_far, neighbour, canonical, edge_ring, foreach_edge, foreach_triangle
+export VertexIndex, cells_around, vertex_neighbours
 
 const Point = NTuple{3,Float64}
 
@@ -63,6 +78,7 @@ const Point = NTuple{3,Float64}
 <<insert>>
 <<validate>>
 <<periodic>>
+<<navigation>>
 
 end
 ```
@@ -77,5 +93,6 @@ using Test
     include("predicates.jl")
     include("triangulation.jl")
     include("periodic.jl")
+    include("navigation.jl")
 end
 ```

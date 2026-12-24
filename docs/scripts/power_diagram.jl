@@ -1,6 +1,5 @@
 # ~/~ begin <<docs/src/example.md#docs/scripts/power_diagram.jl>>[init]
 using RegularTriangulations
-using RegularTriangulations: point, weight
 using Random
 using CairoMakie
 
@@ -10,28 +9,18 @@ points = [Tuple(rand(rng, 3)) for _ in 1:n]
 weights = 0.02 .* rand(rng, n) .^ 2
 T = triangulate(points, weights)
 
-# the orthocentres on either side of each triangle
-duals = Dict{NTuple{3,Int},Vector{NTuple{3,Float64}}}()
-for tet in tetrahedra(T; far = true)
-    c, _ = orthocentre(map(v -> point(T, v), tet), map(v -> weight(T, v), tet))
-    for k in 1:4
-        face = Tuple(sort([Int(tet[j]) for j in 1:4 if j != k]))
-        push!(get!(duals, face, []), c)
+# cut the faces of the diagram with the plane
+segments = NTuple{2,Point2f}[]
+foreach_edge(T) do a, b, ring, closed
+    polygon = [power_vertex(T, c) for c in ring]
+    cuts = Point2f[]
+    for (p, q) in zip(polygon, circshift(polygon, -1))
+        (p[3] < z) == (q[3] < z) && continue
+        x = p .+ (z - p[3]) / (q[3] - p[3]) .* (q .- p)
+        push!(cuts, Point2f(x[1], x[2]))
     end
+    length(cuts) == 2 && push!(segments, (cuts[1], cuts[2]))
 end
-
-# cut the edges of the diagram, and collect the cuts per edge of the triangulation
-cuts = Dict{NTuple{2,Int},Vector{Point2f}}()
-for ((a, b, c), ends) in duals
-    length(ends) == 2 || continue
-    p, q = ends
-    (p[3] < z) == (q[3] < z) && continue
-    x = p .+ (z - p[3]) / (q[3] - p[3]) .* (q .- p)
-    for edge in ((a, b), (a, c), (b, c))
-        push!(get!(cuts, edge, []), Point2f(x[1], x[2]))
-    end
-end
-segments = [(s[1], s[2]) for s in values(cuts) if length(s) == 2]
 
 in_slice = [i for i in 1:n if weights[i] > (points[i][3] - z)^2]
 circle(i) = Circle(Point2f(points[i][1], points[i][2]), sqrt(weights[i] - (points[i][3] - z)^2))

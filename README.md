@@ -8,6 +8,7 @@ pure Julia: the duals of power diagrams.
 - exact predicates and symbolic perturbation, so that degenerate input (such as
   lattices) gives a correct triangulation
 - weighted lattices in a periodic box, triangulated as a whole or in blocks, in parallel
+- navigation from cell to cell: across faces, around edges and around vertices
 - no dependencies outside the standard library
 
 ```julia

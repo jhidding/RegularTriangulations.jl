@@ -11,6 +11,7 @@ makedocs(
         "Predicates" => "predicates.md",
         "Triangulation" => "triangulation.md",
         "Periodic triangulations" => "periodic.md",
+        "Navigation" => "navigation.md",
         "Example" => "example.md",
         "References" => "references.md",
     ],

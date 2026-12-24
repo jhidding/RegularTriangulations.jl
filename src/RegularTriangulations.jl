@@ -7,6 +7,8 @@ using Random: Xoshiro, shuffle!
 export orient, power_test, Triangulation, triangulate, tetrahedra, validate, orthocentre
 export LatticeBox, PeriodicTriangulation, periodic_triangulation, box_triangulation, power_vertex
 export face_neighbours
+export Cell, cell, cells, is_far, neighbour, canonical, edge_ring, foreach_edge, foreach_triangle
+export VertexIndex, cells_around, vertex_neighbours
 
 const Point = NTuple{3,Float64}
 
@@ -736,6 +738,327 @@ function face_neighbours(tetrahedra::AbstractVector{NTuple{4,NTuple{3,Int16}}}, 
     end
     return neighbours
 end
+# ~/~ end
+# ~/~ begin <<docs/src/navigation.md#navigation>>[init]
+# ~/~ begin <<docs/src/navigation.md#navigation-cells>>[init]
+"""
+    Cell
+
+A tetrahedron of a triangulation, as a position to navigate from: its number
+`index`, its `vertices`, and the `shift` in whole periods from the stored
+tetrahedron to this copy, which is already included in the vertices. The vertices
+are point numbers for a `Triangulation`, and unwrapped lattice indices for a
+`PeriodicTriangulation`.
+"""
+struct Cell{V}
+    index::Int
+    vertices::NTuple{4,V}
+    shift::NTuple{3,Int}
+end
+
+"""
+    cell(T, t)
+
+The [`Cell`](@ref) of tetrahedron number `t`, as it is stored.
+"""
+cell(T::Triangulation, t::Integer) = Cell(Int(t), map(Int, T.tets[t]), (0, 0, 0))
+cell(P::PeriodicTriangulation, t::Integer) = Cell(Int(t), map(J -> Int.(J), P.tetrahedra[t]), (0, 0, 0))
+
+"""
+    cells(T)
+
+Iterate over all cells of a triangulation. For a `Triangulation`, this includes
+the cells with a far vertex, see [`is_far`](@ref).
+"""
+cells(T::Triangulation) = (cell(T, t) for t in eachindex(T.tets) if T.alive[t])
+cells(P::PeriodicTriangulation) = (cell(P, t) for t in eachindex(P.tetrahedra))
+
+"""
+    is_far(T, v)
+    is_far(T, c::Cell)
+
+Is `v` one of the four far vertices that enclose the points of a `Triangulation`,
+or does the cell `c` have such a vertex? Never true for a `PeriodicTriangulation`.
+"""
+is_far(::PeriodicTriangulation, v) = false
+is_far(T, c::Cell) = any(v -> is_far(T, v), c.vertices)
+is_far(::PeriodicTriangulation, ::Cell) = false
+
+"""
+    power_vertex(T, c::Cell)
+
+The vertex of the power diagram that is dual to the cell `c`: its orthocentre.
+"""
+power_vertex(T::Triangulation, c::Cell) = orthocentre(map(v -> point(T, v), c.vertices), map(v -> weight(T, v), c.vertices))[1]
+power_vertex(P::PeriodicTriangulation, c::Cell) = power_vertex(P, c.vertices)
+# ~/~ end
+# ~/~ begin <<docs/src/navigation.md#navigation-cells>>[1]
+# the number of the tetrahedron across the face opposite vertex `k`, or 0
+neighbour_number(T, c::Cell, k) = Int(T.neighbours[c.index][k])
+
+"""
+    neighbour(T, c::Cell, k)
+
+The cell across the face opposite vertex `k` of `c`, in the same frame as `c`, or
+`nothing` if there is none.
+"""
+function neighbour(T::Triangulation, c::Cell, k::Integer)
+    n = neighbour_number(T, c, k)
+    return n == 0 ? nothing : cell(T, n)
+end
+
+function neighbour(P::PeriodicTriangulation, c::Cell, k::Integer)
+    n = neighbour_number(P, c, k)
+    n == 0 && return nothing
+    N = P.box.N
+    d = cell(P, n)
+    face = others(c.vertices, k)
+    all(f -> f in d.vertices, face) && return d   # usually there is no shift
+    for w in d.vertices
+        gap = face[1] .- w
+        all(x -> mod(x, N) == 0, gap) || continue
+        vertices = map(J -> J .+ gap, d.vertices)
+        all(f -> f in vertices, face) && return Cell(d.index, vertices, div.(gap, N))
+    end
+    throw(ArgumentError("tetrahedra $(c.index) and $n do not share a face"))
+end
+# ~/~ end
+# ~/~ begin <<docs/src/navigation.md#navigation-cells>>[2]
+"""
+    canonical(T, simplex)
+
+Move a tuple of vertices by whole periods, such that the smallest one lies in the
+box. Returns the moved simplex, and the number of periods by which `simplex` was
+shifted from it. For a `Triangulation` nothing moves.
+"""
+canonical(::Triangulation, simplex::Tuple) = simplex, (0, 0, 0)
+function canonical(P::PeriodicTriangulation, simplex::Tuple)
+    N = P.box.N
+    n = fld.(minimum(simplex), N)
+    return map(J -> J .- N .* n, simplex), n
+end
+# ~/~ end
+# ~/~ begin <<docs/src/navigation.md#navigation-edges>>[init]
+const EDGES = ((1, 2), (1, 3), (1, 4), (2, 3), (2, 4), (3, 4))
+
+# the number of vertex `v` in the cell
+function vertex_number(c::Cell, v)
+    for k in 1:4
+        c.vertices[k] == v && return k
+    end
+    throw(ArgumentError("$v is not a vertex of cell $(c.index)"))
+end
+
+# the two vertices of the cell other than `a` and `b`
+function opposite_edge(c::Cell, a, b)
+    i, j = minmax(vertex_number(c, a), vertex_number(c, b))
+    k = i == 1 ? (j == 2 ? 3 : 2) : 1
+    return c.vertices[k], c.vertices[10 - i - j - k]
+end
+
+# the number of the edge `ab` in the cell
+function edge_number(c::Cell, a, b)
+    i, j = minmax(vertex_number(c, a), vertex_number(c, b))
+    return findfirst(==((i, j)), EDGES)::Int
+end
+
+# collect the cells around the edge `ab` in `ring`: true if the ring is closed,
+# false if it is open. If `ab` is given as edge number `e` of the first cell, give
+# up and return nothing when that cell does not own the edge.
+function walk_ring!(ring::Vector{<:Cell}, T, start::Cell, a, b, e = 0)
+    empty!(ring)
+    push!(ring, start)
+    x, y = opposite_edge(start, a, b)
+    for side in 1:2
+        c, behind, ahead = side == 1 ? (start, x, y) : (start, y, x)
+        while true
+            k = vertex_number(c, behind)
+            # look at the number first: most walks end here
+            n = neighbour_number(T, c, k)
+            n == 0 && break
+            e != 0 && n < start.index && return nothing
+            c = neighbour(T, c, k)::typeof(start)
+            if n == start.index
+                c.shift == start.shift && return true
+                e != 0 && edge_number(c, a, b) < e && return nothing
+            end
+            push!(ring, c)
+            u, v = opposite_edge(c, a, b)
+            behind, ahead = ahead, (u == ahead ? v : u)
+        end
+        # an open ring: put the start at the end, and walk the other way
+        side == 1 && reverse!(ring)
+    end
+    return false
+end
+
+"""
+    edge_ring(T, c::Cell, a, b)
+
+The cells around the edge between the vertices `a` and `b` of the cell `c`, in
+order. Returns the cells, and whether the ring is closed. A closed ring starts
+with `c`; an open one runs from one face of the convex hull to another.
+"""
+function edge_ring(T, c::Cell, a, b)
+    ring = typeof(c)[]
+    return ring, walk_ring!(ring, T, c, a, b)::Bool
+end
+# ~/~ end
+# ~/~ begin <<docs/src/navigation.md#navigation-edges>>[1]
+"""
+    foreach_edge(f, T; select = (a, b) -> true)
+
+Call `f(a, b, ring, closed)` for every edge of the triangulation for which
+`select(a, b)` is true, in no particular order. The vector `ring` has the cells
+around the edge in order, and `closed` tells whether they go all the way around.
+The ring is reused: copy it to keep it. Edges with a far vertex are skipped, but
+the ring of an edge on the outside of a `Triangulation` has cells with a far
+vertex, see [`is_far`](@ref).
+
+An edge on the convex hull of a triangulation from `box_triangulation` has an
+open ring. Where that hull has a dent, the cells around an edge can form more than
+one open ring, and `f` is called for each.
+"""
+function foreach_edge(f, T; select = (a, b) -> true)
+    ring = Cell{vertex_type(T)}[]
+    for c in cells(T), e in 1:6
+        i, j = EDGES[e]
+        a, b = c.vertices[i], c.vertices[j]
+        (is_far(T, a) || is_far(T, b)) && continue
+        select(a, b) || continue
+        closed = walk_ring!(ring, T, c, a, b, e)
+        closed === nothing || f(a, b, ring, closed)
+    end
+end
+
+vertex_type(::Triangulation) = Int
+vertex_type(::PeriodicTriangulation) = NTuple{3,Int}
+# ~/~ end
+# ~/~ begin <<docs/src/navigation.md#navigation-triangles>>[init]
+"""
+    foreach_triangle(f, T; select = (a, b, c) -> true)
+
+Call `f(triangle, c, d)` for every triangle of the triangulation for which
+`select` is true for its three vertices. The vertices of `triangle` are sorted;
+`c` and `d` are the cells on either side. On the convex hull of a triangulation
+from `box_triangulation`, `d` is `nothing`. Triangles with a far vertex are
+skipped.
+"""
+function foreach_triangle(f, T; select = (a, b, c) -> true)
+    for c in cells(T), k in 1:4
+        triangle = sort3(others(c.vertices, k)...)
+        any(v -> is_far(T, v), triangle) && continue
+        select(triangle...) || continue
+        0 < neighbour_number(T, c, k) < c.index && continue
+        d = neighbour(T, c, k)
+        # a neighbour that is a copy of the same tetrahedron: the lowest face wins
+        d !== nothing && d.index == c.index && opposite_vertex(d, triangle) < k && continue
+        f(triangle, c, d)
+    end
+end
+
+# the number of the vertex of the cell that is not in the triangle
+opposite_vertex(c::Cell, triangle) = findfirst(v -> !(v in triangle), c.vertices)::Int
+# ~/~ end
+# ~/~ begin <<docs/src/navigation.md#navigation-vertices>>[init]
+"""
+    VertexIndex(T)
+
+An index of the triangulation `T` that gives one tetrahedron for every vertex, to
+find the cells around a vertex with [`cells_around`](@ref).
+"""
+struct VertexIndex{D}
+    first::Array{UInt32,D}
+end
+
+function VertexIndex(T::Triangulation)
+    first = zeros(UInt32, npoints(T))
+    for c in cells(T), v in c.vertices
+        is_far(T, v) || (first[v] = c.index)
+    end
+    return VertexIndex(first)
+end
+
+function VertexIndex(P::PeriodicTriangulation)
+    N = P.box.N
+    first = zeros(UInt32, N, N, N)
+    for (t, tet) in enumerate(P.tetrahedra), J in tet
+        first[(mod.(J, N) .+ 1)...] = t
+    end
+    return VertexIndex(first)
+end
+
+# a cell with the vertex `v`, or nothing if `v` is hidden
+function start_cell(T::Triangulation, index::VertexIndex, v)
+    t = index.first[v]
+    return t == 0 ? nothing : cell(T, t)
+end
+
+function start_cell(P::PeriodicTriangulation, index::VertexIndex, v)
+    N = P.box.N
+    t = index.first[(mod.(v, N) .+ 1)...]
+    t == 0 && return nothing
+    c = cell(P, t)
+    # move the copy of `v` in the stored tetrahedron to `v`
+    w = c.vertices[findfirst(J -> all(==(0), mod.(J .- v, N)), c.vertices)]
+    return Cell(c.index, map(J -> J .+ v .- w, c.vertices), div.(v .- w, N))
+end
+
+"""
+    cells_around(T, index::VertexIndex, v)
+
+All cells that have the vertex `v`, in no particular order; none if `v` is hidden.
+In a periodic triangulation, `v` can be any copy of a lattice point, and the cells
+are moved to it. For a point on the convex hull of a triangulation from
+`box_triangulation`, where the hull has a dent, some of the cells can be missed.
+"""
+function cells_around(T, index::VertexIndex, v)
+    found = Cell{vertex_type(T)}[]
+    start = start_cell(T, index, v)
+    start === nothing && return found
+    seen = Set([(start.index, start.shift)])
+    push!(found, start)
+    n_done = 0
+    while n_done < length(found)
+        c = found[n_done += 1]
+        for k in 1:4
+            c.vertices[k] == v && continue
+            d = neighbour(T, c, k)
+            (d === nothing || (d.index, d.shift) in seen) && continue
+            push!(seen, (d.index, d.shift))
+            push!(found, d)
+        end
+    end
+    return found
+end
+
+"""
+    vertex_neighbours(T, index::VertexIndex, v)
+
+The vertices that share an edge with `v`: the points whose power cells touch that
+of `v`. Far vertices are left out.
+"""
+function vertex_neighbours(T, index::VertexIndex, v)
+    vertices = Set{vertex_type(T)}()
+    for c in cells_around(T, index, v), w in c.vertices
+        w == v || is_far(T, w) || push!(vertices, w)
+    end
+    return collect(vertices)
+end
+
+"""
+    edge_ring(T, index::VertexIndex, a, b)
+
+The cells around the edge `ab`, and whether they form a closed ring. If `a` and
+`b` do not share an edge, there are no cells, and the ring is not closed.
+"""
+function edge_ring(T, index::VertexIndex, a, b)
+    around = cells_around(T, index, a)
+    k = findfirst(c -> b in c.vertices, around)
+    k === nothing && return empty(around), false
+    return edge_ring(T, around[k], a, b)
+end
+# ~/~ end
 # ~/~ end
 
 end

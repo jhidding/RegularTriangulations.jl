@@ -5,5 +5,6 @@ using Test
     include("predicates.jl")
     include("triangulation.jl")
     include("periodic.jl")
+    include("navigation.jl")
 end
 # ~/~ end
