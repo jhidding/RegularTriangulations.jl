@@ -122,6 +122,15 @@ The methods are not new. The implementation follows ideas from these publication
 
 Some parts do not come from a publication that we can point to, but were worked out while writing the package: the bounds on the margin and the certification of tetrahedra in [Periodic triangulations](@ref), the triangulation in blocks, and the walks of the [Navigation](@ref) chapter. We do not claim that these are new. For the margin, the derivation is given in full, and it is worth checking it critically.
 
+### Relation to CGAL
+
+[CGAL](https://www.cgal.org) solves the same problems, and its triangulation packages have the GPL as their open source licence. This package has another licence, so it matters that it is not derived from CGAL. The logs of the sessions in which the code was written show that the source code of CGAL was not opened; only code that uses CGAL was looked at: an earlier program for the adhesion model, and a Julia wrapper, to see whether it could be used instead. When the licence was chosen, we compared the code with the current source of CGAL, and found no copied text and a different structure in the main routines. What the two have in common are the published algorithms listed above. What we cannot trace is which code the language model has seen during its training.
+
+License
+-------
+
+RegularTriangulations.jl is available under the [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+
 The module
 ----------
 
